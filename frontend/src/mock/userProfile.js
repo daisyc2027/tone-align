@@ -1,0 +1,25 @@
+// Mock user profile — replace with GET /api/profile/:userId response shape
+export const mockUserProfile = {
+  userId: 'usr_001',
+  name: 'Alex Rivera',
+  ageGroup: '18-24',
+  tinnitusFrequencyHz: 8000,
+  nearestSupportedBand: '7500–8500 Hz',
+  notchDepthDb: 20,
+  preferredMode: 'passive',
+  calmingStyle: 'nature-ambient',
+  notificationsEnabled: true,
+  sessionReminders: true,
+  // Calibration baselines (populated after onboarding)
+  baselineGsr: 0.38,
+  baselineGsrStd: 0.03,
+  restingHeartRate: 68,
+  restingHrStd: 3.2,
+  activeGsrMean: 0.61,
+  activeHrMean: 92,
+  recoveryGsrMean: 0.42,
+  recoveryHrMean: 74,
+  calibrationCompleted: 1,
+  createdAt: '2025-11-01T10:00:00Z',
+  updatedAt: '2026-03-20T14:22:00Z',
+}

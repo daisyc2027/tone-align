@@ -1,0 +1,136 @@
+Build the backend foundation for the ToneAlign project.
+
+Tech stack:
+- Python
+- FastAPI
+- SQLite
+- SQLAlchemy or SQLModel
+- Pydantic schemas
+- clean modular folder structure
+
+Context:
+ToneAlign is a tinnitus-aware audio platform with:
+- passive relief mode
+- training mode
+- user profiles
+- future AI audio generation
+- future hardware/headband integration
+
+Right now, I only want the backend + database persistence foundation.
+Do NOT build the real AI engine or hardware integration yet.
+Instead, create the backend so the frontend can already save and load real data.
+
+Requirements:
+
+1. Project structure
+Create a clean backend structure like:
+
+backend/
+  app/
+    main.py
+    database.py
+    models/
+    schemas/
+    routes/
+    services/
+    crud/
+    utils/
+  requirements.txt
+
+2. Database
+Use SQLite for now.
+Set up the database connection and table creation cleanly.
+
+3. Data models
+Create database models for:
+
+A. UserProfile
+Fields:
+- id
+- user_id (string, unique)
+- display_name
+- age_group
+- tinnitus_frequency_hz
+- nearest_supported_band
+- preferred_mode
+- calming_style
+- notch_depth_db
+- created_at
+- updated_at
+
+B. Session
+Fields:
+- id
+- session_id (string, unique)
+- user_id (string, indexed)
+- mode (passive / training)
+- status (active / paused / completed)
+- start_time
+- end_time
+- duration_seconds
+- blocked_band_low_hz
+- blocked_band_high_hz
+- predicted_relief_score
+- average_gsr
+- notes (optional)
+
+C. TrainingResult
+Fields:
+- id
+- session_id
+- user_id
+- game_type
+- score
+- streak
+- accuracy
+- average_reaction_time_ms
+- difficulty_reached
+- rounds_completed
+- created_at
+
+4. Pydantic schemas
+Create request/response schemas for create/update/read operations.
+
+5. API routes
+Build the following routes:
+
+Profile
+- POST /api/profile
+- GET /api/profile/{user_id}
+- PUT /api/profile/{user_id}
+
+Session
+- POST /api/session/start
+- POST /api/session/end
+- GET /api/session/{session_id}
+- GET /api/session/history/{user_id}
+
+Training
+- POST /api/training/result
+- GET /api/training/history/{user_id}
+
+6. Behavior
+- POST /api/session/start should create a new session with status="active"
+- POST /api/session/end should mark a session completed and calculate duration if possible
+- history endpoints should return lists sorted newest first
+- handle missing records cleanly with proper HTTP errors
+
+7. Code quality
+- separate models, schemas, routes, and CRUD/services
+- keep code readable and organized
+- include comments where future AI engine integration and hardware integration will plug in
+- make the backend ready for the frontend to call immediately
+
+8. Extras
+- add a simple root route like GET /health returning {"status": "ok"}
+- include requirements.txt
+- include instructions in comments or README-style text for how to run the backend locally
+
+9. Important constraints
+- no real AI generation yet
+- no real Bluetooth/hardware yet
+- no auth system yet
+- keep it local-development friendly
+- focus on persistence and frontend integration readiness
+
+Please generate all needed files and code.
