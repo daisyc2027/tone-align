@@ -105,10 +105,8 @@ MOOD_DESC = {
 }
 INSTRUMENT_DESC = {
     "piano":       "piano melody",
-    "strings":     "gentle strings melody",
     "ambient-pad": "warm ambient pad",
     "guitar":      "acoustic guitar melody",
-    "bells":       "soft bell melody",
 }
 
 

@@ -1,0 +1,106 @@
+{
+  "tracks": {
+    "calm_piano": {
+      "file": "tracks/calm_piano.wav",
+      "mood": "calm",
+      "instrument": "piano",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "calm_ambient-pad": {
+      "file": "tracks/calm_ambient-pad.wav",
+      "mood": "calm",
+      "instrument": "ambient-pad",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "calm_guitar": {
+      "file": "tracks/calm_guitar.wav",
+      "mood": "calm",
+      "instrument": "guitar",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "focused_piano": {
+      "file": "tracks/focused_piano.wav",
+      "mood": "focused",
+      "instrument": "piano",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "focused_ambient-pad": {
+      "file": "tracks/focused_ambient-pad.wav",
+      "mood": "focused",
+      "instrument": "ambient-pad",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "focused_guitar": {
+      "file": "tracks/focused_guitar.wav",
+      "mood": "focused",
+      "instrument": "guitar",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "energized_piano": {
+      "file": "tracks/energized_piano.wav",
+      "mood": "energized",
+      "instrument": "piano",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "energized_ambient-pad": {
+      "file": "tracks/energized_ambient-pad.wav",
+      "mood": "energized",
+      "instrument": "ambient-pad",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "energized_guitar": {
+      "file": "tracks/energized_guitar.wav",
+      "mood": "energized",
+      "instrument": "guitar",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "dreamy_piano": {
+      "file": "tracks/dreamy_piano.wav",
+      "mood": "dreamy",
+      "instrument": "piano",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "dreamy_ambient-pad": {
+      "file": "tracks/dreamy_ambient-pad.wav",
+      "mood": "dreamy",
+      "instrument": "ambient-pad",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    "dreamy_guitar": {
+      "file": "tracks/dreamy_guitar.wav",
+      "mood": "dreamy",
+      "instrument": "guitar",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    }
+  },
+  "calming": [
+    {
+      "file": "calming/calming_1.wav",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    {
+      "file": "calming/calming_2.wav",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    },
+    {
+      "file": "calming/calming_3.wav",
+      "duration_s": 29.94,
+      "preset": "4kHz"
+    }
+  ],
+  "tinnitus_hz": 4000.0
+}

@@ -85,15 +85,22 @@ export function useBiometrics(profile = null) {
   profileRef.current = profile
 
   // ── Callback for real hardware data from Bluetooth ──────────────────
-  // This is passed to bluetoothService.connectSensor() when the sensor
-  // ESP is paired. Each incoming JSON packet {gsr, hr} triggers this.
+  // Called by bluetoothService.connectSensor() for each JSON packet.
+  //
+  // The sensor ESP sends: {"gsr": <raw_adc>, "hr": <bpm>, "spo2": <pct>}
+  //   - gsr is a raw ADC value (0–4095). Higher = more conductance = more stress.
+  //     We use the raw value directly for stress classification since the
+  //     calibration baselines are also stored as raw ADC values.
+  //   - hr is BPM (0 if no finger on sensor)
+  //   - spo2 is blood oxygen % (0 if no finger)
   const onHardwareData = useCallback((data) => {
-    const gsr       = parseFloat(data.gsr.toFixed(3))
-    const heartRate = Math.round(data.hr)
+    const gsr       = data.gsr  // raw ADC — matches calibration baseline format
+    const heartRate = data.hr > 0 ? Math.round(data.hr) : (profileRef.current?.restingHeartRate ?? 68)
+    const spo2      = data.spo2 ?? 0
     const t = derivePersonalisedThresholds(profileRef.current)
     const stressLevel = classifyStress(gsr, heartRate, t)
     const isAnomaly = checkAnomaly(gsr, heartRate, profileRef.current)
-    setState({ gsr, heartRate, stressLevel, isAnomaly })
+    setState({ gsr, heartRate, stressLevel, isAnomaly, spo2 })
   }, [])
 
   // ── Mock simulation fallback ────────────────────────────────────────

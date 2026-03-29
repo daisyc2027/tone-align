@@ -5,6 +5,8 @@ import { User, Bell, Save, CheckCircle, Activity, Heart, RefreshCw } from 'lucid
 import { updateProfile } from '../services/profileService.js'
 import { submitCalibration } from '../services/calibrationService.js'
 import { useUserProfile } from '../context/UserProfileContext.jsx'
+import { useBiometrics } from '../hooks/useBiometrics.js'
+import { isSensorConnected } from '../services/bluetoothService.js'
 import clsx from 'clsx'
 
 const MODES = ['passive', 'training', 'both']
@@ -56,6 +58,9 @@ export default function Profile() {
   const [liveReading, setLiveReading] = useState({ gsr: 0.36, hr: 66 })
   const calibRunning = useRef(false)
 
+  // Read live sensor data when hardware is connected
+  const bio = useBiometrics(contextProfile)
+
   useEffect(() => {
     setProfile({ ...contextProfile })
   }, [contextProfile])
@@ -93,7 +98,12 @@ export default function Profile() {
     const id = setInterval(() => {
       if (!calibRunning.current) { clearInterval(id); return }
 
-      reading = simulateBiometrics(reading, phaseKey)
+      // Use real sensor data if connected, otherwise simulate
+      if (isSensorConnected()) {
+        reading = { gsr: bio.gsr, hr: bio.heartRate }
+      } else {
+        reading = simulateBiometrics(reading, phaseKey)
+      }
       setLiveReading({ ...reading })
       sampleCount++
       setCalibElapsed(sampleCount * SAMPLE_INTERVAL_MS / 1000)

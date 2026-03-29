@@ -24,7 +24,8 @@ import {
 import clsx from 'clsx'
 import FrequencyBandCard from '../components/FrequencyBandCard.jsx'
 import { createProfile } from '../services/profileService.js'
-import { connectDevice } from '../services/deviceService.js'
+import { connectSensorDevice, disconnectSensorDevice } from '../services/deviceService.js'
+import { isSensorConnected } from '../services/bluetoothService.js'
 import { submitCalibration } from '../services/calibrationService.js'
 import { playTone, resumeAudio } from '../lib/audioEngine.js'
 import { useUserProfile } from '../context/UserProfileContext.jsx'
@@ -162,18 +163,32 @@ export default function Onboarding() {
   const [calibResult, setCalibResult] = useState(null)
   const [liveReading, setLiveReading] = useState({ gsr: 0.36, hr: 66 })
   const calibRunning = useRef(false)
+  // Stores the latest reading from the real sensor (updated by BT callback)
+  const hwReadingRef = useRef(null)
 
   function next() { setStep(s => Math.min(s + 1, STEPS.length - 1)) }
   function back() { setStep(s => Math.max(s - 1, 0)) }
 
-  // ── Device pairing (mock)
+  const [pairError, setPairError] = useState(null)
+
+  // ── Device pairing — connects to real Sensor ESP via Web Serial
   async function handlePair() {
     setPairing(true)
-    // TODO: replace with real BLE scan — POST /api/device/connect
-    await connectDevice('onboarding')
-    await new Promise(r => setTimeout(r, 2000))
+    setPairError(null)
+    try {
+      const result = await connectSensorDevice((data) => {
+        hwReadingRef.current = { gsr: data.gsr, hr: data.hr }
+        setLiveReading({ gsr: data.gsr, hr: data.hr })
+      })
+      if (result.connected) {
+        setPaired(true)
+      } else {
+        setPairError('Could not connect. Make sure the device is powered on and paired in Bluetooth settings.')
+      }
+    } catch (err) {
+      setPairError('Connection failed. Pair "ToneAlign_Sensor" in your OS Bluetooth settings first, then try again.')
+    }
     setPairing(false)
-    setPaired(true)
   }
 
   // ── Tone playback for frequency diagnostic
@@ -227,9 +242,12 @@ export default function Onboarding() {
     const id = setInterval(() => {
       if (!calibRunning.current) { clearInterval(id); return }
 
-      // Simulate biometric reading
-      // TODO: replace with real deviceService.getTelemetry() for live hardware
-      reading = simulateBiometrics(reading, phaseKey)
+      // Use real sensor data if hardware is connected, otherwise simulate
+      if (hwReadingRef.current && isSensorConnected()) {
+        reading = { ...hwReadingRef.current }
+      } else {
+        reading = simulateBiometrics(reading, phaseKey)
+      }
       setLiveReading({ ...reading })
 
       sampleCount++
@@ -298,7 +316,7 @@ export default function Onboarding() {
     saveToContext(profileData)
     // TODO: POST /api/profile with full form + calibration data
     await createProfile(profileData)
-    navigate('/relief')
+    navigate('/app/relief')
   }
 
   const bandLabel = `${((form.tinnitusFrequencyHz - 500) / 1000).toFixed(1)}–${((form.tinnitusFrequencyHz + 500) / 1000).toFixed(1)} kHz`
@@ -392,32 +410,34 @@ export default function Onboarding() {
                 Keep it within 1 metre of your device.
               </p>
 
-              {/* TODO: Replace with real BLE scan — POST /api/device/connect */}
               <div className="bg-surface-700 rounded-xl p-4 flex flex-col items-center gap-3">
                 {paired ? (
                   <>
-                    <div className="w-12 h-12 rounded-full bg-brand-500/20 flex items-center justify-center">
-                      <Bluetooth className="w-6 h-6 text-brand-400" />
+                    <div className="w-12 h-12 rounded-full bg-emerald-500/20 flex items-center justify-center">
+                      <CheckCircle className="w-6 h-6 text-emerald-400" />
                     </div>
-                    <p className="text-brand-300 font-semibold text-sm">Headband connected!</p>
-                    <p className="text-xs text-gray-500">ta_headband_A3F2 · Battery 78%</p>
+                    <p className="text-emerald-300 font-semibold text-sm">ToneAlign Sensor connected!</p>
+                    <p className="text-xs text-gray-500">
+                      Live readings: GSR {liveReading.gsr} · HR {liveReading.hr} bpm
+                    </p>
                   </>
                 ) : (
                   <>
-                    <p className="text-sm text-gray-300 text-center">No headband detected yet.</p>
+                    <p className="text-sm text-gray-300 text-center">
+                      Make sure "ToneAlign_Sensor" is paired in your OS Bluetooth settings first.
+                    </p>
                     <button className="btn-primary flex items-center gap-2" onClick={handlePair} disabled={pairing}>
                       <Bluetooth className="w-4 h-4" />
-                      {pairing ? 'Scanning...' : 'Scan for Device'}
+                      {pairing ? 'Connecting...' : 'Connect Sensor'}
                     </button>
+                    {pairError && (
+                      <p className="text-xs text-red-400 text-center mt-1">{pairError}</p>
+                    )}
                   </>
                 )}
               </div>
 
-              <p className="text-xs text-gray-500 text-center">
-                No headband? You can continue without one — biometrics will be simulated.
-              </p>
-
-              <NavButtons onBack={back} onNext={next} />
+              <NavButtons onBack={back} onNext={paired ? next : null} nextDisabled={!paired} />
             </div>
           )}
 

@@ -42,6 +42,12 @@ backend/data/
 *.ogg
 *.flac
 
+# ── Exception: pre-generated tracks for instant playback ────────────────
+# These are committed so the app works without the GPU server running.
+# Re-generate with: python backend/app/ml/pregenerate.py
+!frontend/public/audio/**/*.wav
+!frontend/public/audio/manifest.json
+
 # ── Build output ──────────────────────────────────────────────────────────
 dist/
 build/
@@ -66,6 +72,9 @@ yarn-error.log*
 hardware/*/.pio/
 hardware/*/lib/
 hardware/*/.vscode/
+hardware/compile_commands.json
+hardware/.pio/
+hardware/test/
 
 # ── Misc ──────────────────────────────────────────────────────────────────
 .claude/

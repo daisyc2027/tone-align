@@ -1,5 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import AppLayout from '../layout/AppLayout.jsx'
+import AuthGuard from '../components/AuthGuard.jsx'
+import Login from '../pages/Login.jsx'
 import Onboarding from '../pages/Onboarding.jsx'
 import PassiveRelief from '../pages/PassiveRelief.jsx'
 import TrainingDashboard from '../pages/TrainingMode.jsx'
@@ -12,19 +14,27 @@ import DevicePairing from '../pages/DevicePairing.jsx'
 
 const router = createBrowserRouter([
   {
-    // Full-screen onboarding — no sidebar layout
-    path: '/onboarding',
-    element: <Onboarding />,
+    // Default — redirect to login
+    index: true,
+    path: '/',
+    element: <Navigate to="/login" replace />,
   },
   {
-    // All other pages use the sidebar layout
-    path: '/',
-    element: <AppLayout />,
+    path: '/login',
+    element: <Login />,
+  },
+  {
+    path: '/onboarding',
+    element: <AuthGuard><Onboarding /></AuthGuard>,
+  },
+  {
+    // All app pages — require auth
+    path: '/app',
+    element: <AuthGuard><AppLayout /></AuthGuard>,
     children: [
-      { index: true, element: <Navigate to="/relief" replace /> },
+      { index: true, element: <Navigate to="/app/relief" replace /> },
       { path: 'relief',   element: <PassiveRelief /> },
 
-      // Training — dashboard at /training, games at sub-routes
       {
         path: 'training',
         children: [

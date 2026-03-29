@@ -3,8 +3,8 @@ import Header from '../layout/Header.jsx'
 import StatCard from '../components/StatCard.jsx'
 import HistoryChart from '../charts/HistoryChart.jsx'
 import { Clock, TrendingDown, Music, Radio } from 'lucide-react'
-import { getSession, getWeeklySummary, getSessionHistory } from '../services/sessionService.js'
-import { mockSessionSummary } from '../mock/sessionSummary.js'
+import { getWeeklySummary, getSessionHistory } from '../services/sessionService.js'
+import { buildSessionSummary } from '../mock/sessionSummary.js'
 import { useUserProfile } from '../context/UserProfileContext.jsx'
 
 export default function SessionSummary() {
@@ -14,11 +14,11 @@ export default function SessionSummary() {
   const [history, setHistory] = useState([])
 
   useEffect(() => {
-    // TODO: get sessionId from router state or auth context
-    getSession(mockSessionSummary.sessionId).then(setSummary)
+    // Build summary from user's actual profile data (tinnitus freq, baseline GSR)
+    setSummary(buildSessionSummary(profile))
     getWeeklySummary(profile.userId).then(setWeekly)
     getSessionHistory(profile.userId).then(setHistory)
-  }, [])
+  }, [profile])
 
   if (!summary) return <div className="flex-1 flex items-center justify-center text-gray-500">Loading…</div>
 

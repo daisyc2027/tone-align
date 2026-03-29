@@ -5,7 +5,7 @@
  */
 
 import { mockSessionHistory } from '../mock/sessionState.js'
-import { mockSessionSummary, mockWeeklySummary } from '../mock/sessionSummary.js'
+import { mockSessionSummary, buildWeeklySummary } from '../mock/sessionSummary.js'
 
 // POST /api/session/start
 export async function startSession(payload) {
@@ -42,5 +42,5 @@ export async function getSessionHistory(userId) {
 // Convenience: weekly summary for charts (aggregated by backend in future)
 export async function getWeeklySummary(userId) {
   // TODO: return fetch(`/api/session/weekly/${userId}`).then(r => r.json())
-  return mockWeeklySummary
+  return buildWeeklySummary()
 }

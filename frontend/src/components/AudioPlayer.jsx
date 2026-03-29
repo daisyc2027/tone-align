@@ -92,6 +92,7 @@ const AudioPlayer = forwardRef(function AudioPlayer(
   const crossfade = useCallback((url, label = null) => {
     ensureCtx()
     const ctx     = ctxRef.current
+    if (ctx.state === 'suspended') ctx.resume()
     const isA     = activeRef.current === 'A'
     const fadeOut  = isA ? gainARef.current : gainBRef.current
     const fadeIn   = isA ? gainBRef.current : gainARef.current
@@ -137,6 +138,7 @@ const AudioPlayer = forwardRef(function AudioPlayer(
   // ── Start first track (no crossfade) ──────────────────────────────
   const startTrack = useCallback((url) => {
     ensureCtx()
+    if (ctxRef.current.state === 'suspended') ctxRef.current.resume()
     const el = audioARef.current
     el.src = url
     el.load()
@@ -204,9 +206,11 @@ const AudioPlayer = forwardRef(function AudioPlayer(
   const barCount = 40
   return (
     <div className="card flex flex-col gap-4">
-      {/* Two audio elements for crossfade (hidden) */}
-      <audio ref={audioARef} onTimeUpdate={handleTimeUpdate} onEnded={handleEnded} />
-      <audio ref={audioBRef} onTimeUpdate={handleTimeUpdate} onEnded={handleEnded} />
+      {/* Two audio elements for crossfade (hidden). preload=auto avoids
+          buffering stutter when playback starts. crossOrigin needed for
+          AudioContext routing of static files. */}
+      <audio ref={audioARef} preload="auto" onTimeUpdate={handleTimeUpdate} onEnded={handleEnded} />
+      <audio ref={audioBRef} preload="auto" onTimeUpdate={handleTimeUpdate} onEnded={handleEnded} />
 
       <div className="flex items-center justify-between">
         <p className="text-sm font-semibold text-gray-300">
@@ -280,9 +284,9 @@ const AudioPlayer = forwardRef(function AudioPlayer(
         )}
 
         <div className="flex-1">
-          <p className="text-xs text-gray-400 capitalize">{instrument} · {bpm} BPM</p>
-          {!playing && !loading && (
-            <p className="text-xs text-gray-600">Press Start to generate</p>
+          <p className="text-xs text-gray-400 capitalize">{mood} · {instrument}</p>
+          {false && (
+            <p className="text-xs text-gray-600">unused</p>
           )}
         </div>
 

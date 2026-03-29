@@ -89,7 +89,7 @@ export default function TrainingDashboard() {
 
   useEffect(() => {
     // TODO: replace userId with real auth'd user once auth is implemented
-    getTrainingProgress(userProfile.userId)
+    getTrainingProgress(userProfile.userId, userProfile)
       .then(data => { setProgress(data); setLoading(false) })
       .catch(() => setLoading(false))
   }, [])

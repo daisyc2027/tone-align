@@ -229,7 +229,7 @@ export default function ToneMemory() {
             </div>
 
             <div className="flex gap-3">
-              <button onClick={() => navigate('/training')} className="btn-secondary flex-1">← Back</button>
+              <button onClick={() => navigate('/app/training')} className="btn-secondary flex-1">← Back</button>
               <button onClick={startGame} className="btn-primary flex items-center justify-center gap-2 flex-1">
                 <Layers className="w-4 h-4" /> Start Game
               </button>
@@ -254,7 +254,7 @@ export default function ToneMemory() {
           correctRounds:      stats.correctRounds,
         }}
         onPlayAgain={startGame}
-        onDashboard={() => navigate('/training')}
+        onDashboard={() => navigate('/app/training')}
       />
     )
   }

@@ -1,41 +1,33 @@
 /**
- * deviceService — manages connections to both ToneAlign ESP32 devices.
+ * deviceService — manages connections to ToneAlign ESP32 hardware.
  *
- * Two devices:
- *   1. Sensor ESP ("ToneAlign_Sensor") — streams GSR + HR biometric data
- *   2. Audio/Haptic ESP ("ToneAlign_Audio") — receives commands for audio
- *      playback control and haptic feedback triggers
+ * Three connections to two physical ESP32 boards:
  *
- * When running without hardware, falls back to mock data so the app
- * remains fully functional for development and demos.
+ *   Node 1 (Audio + Haptic ESP):
+ *     - A2DP:  "ToneAlignAudio" — paired as a Bluetooth speaker in OS settings.
+ *              No code needed. Browser audio routes to it automatically.
+ *     - SPP:   "ToneAlign_Haptic" — Web Serial for haptic commands.
  *
- * Integration with the rest of the app:
- *   - DevicePairing.jsx calls connectSensorDevice() / connectAudioDevice()
- *   - useBiometrics.js receives live data via the onData callback
- *   - PassiveRelief.jsx calls sendHapticCommand() for stress-spike feedback
- *   - Profile.jsx calls sendFrequencyUpdate() when tinnitus freq changes
+ *   Node 2 (Sensor ESP):
+ *     - SPP:   "ToneAlign_Sensor" — Web Serial for biometric data stream.
+ *
+ * When running without hardware, everything falls back to mock data.
  */
 
 import {
   connectSensor, disconnectSensor, isSensorConnected,
-  connectAudioHaptic, disconnectAudioHaptic, isAudioConnected,
-  sendCommand,
+  sendSensorCommand,
+  connectHaptic, disconnectHaptic, isHapticConnected,
+  sendHapticCommand as btSendHaptic,
 } from './bluetoothService.js'
-import { mockDeviceState, mockTelemetryPreview } from '../mock/deviceState.js'
 
-// ── Sensor ESP (biometric data) ─────────────────────────────────────────
+// ── Sensor ESP ──────────────────────────────────────────────────────────
 
 /**
- * Connect to the Sensor ESP32 via Web Serial API.
+ * Connect to the Sensor ESP32 via Web Serial.
  *
- * Opens the browser's serial port picker. The user selects "ToneAlign_Sensor"
- * (must be pre-paired in OS Bluetooth settings).
- *
- * @param {(data: {gsr: number, hr: number}) => void} onData
- *   Called for each biometric reading received. Pass the onHardwareData
- *   callback from useBiometrics() here.
- *
- * @returns {Promise<{connected: boolean, deviceName: string}>}
+ * @param {(data: {gsr: number, hr: number, spo2: number}) => void} onData
+ *   Callback for each biometric reading. Pass useBiometrics' onHardwareData.
  */
 export async function connectSensorDevice(onData) {
   try {
@@ -43,116 +35,77 @@ export async function connectSensorDevice(onData) {
     return { connected: true, deviceName: 'ToneAlign_Sensor', cleanup }
   } catch (err) {
     console.error('[Device] Sensor connection failed:', err)
-    // Return mock state so the UI doesn't break
-    return { ...mockDeviceState, connected: false }
+    return { connected: false }
   }
 }
 
-/**
- * Disconnect the Sensor ESP32.
- */
 export async function disconnectSensorDevice() {
   await disconnectSensor()
   return { connected: false }
 }
 
-// ── Audio/Haptic ESP (command output) ───────────────────────────────────
+/**
+ * Send a calibration burst command to the sensor ESP.
+ * The ESP responds with 30 rapid biometric samples at 100ms intervals.
+ */
+export async function requestCalibrationBurst() {
+  await sendSensorCommand('CALIBRATE')
+}
+
+// ── Haptic ESP ──────────────────────────────────────────────────────────
 
 /**
- * Connect to the Audio/Haptic ESP32 via Web Serial API.
- *
- * @returns {Promise<{connected: boolean, deviceName: string}>}
+ * Connect to the Haptic command channel on Node 1 via Web Serial.
+ * (Audio connection is handled by OS Bluetooth speaker pairing — no code needed.)
  */
-export async function connectAudioDevice() {
+export async function connectHapticDevice() {
   try {
-    await connectAudioHaptic()
-    return { connected: true, deviceName: 'ToneAlign_Audio' }
+    await connectHaptic()
+    return { connected: true, deviceName: 'ToneAlign_Haptic' }
   } catch (err) {
-    console.error('[Device] Audio connection failed:', err)
+    console.error('[Device] Haptic connection failed:', err)
     return { connected: false }
   }
 }
 
-/**
- * Disconnect the Audio/Haptic ESP32.
- * Sends HAPTIC:stop and AUDIO:pause before closing the port.
- */
-export async function disconnectAudioDevice() {
-  await disconnectAudioHaptic()
+export async function disconnectHapticDevice() {
+  await disconnectHaptic()
   return { connected: false }
 }
 
-// ── Commands to Audio/Haptic ESP ────────────────────────────────────────
-
 /**
- * Send the user's tinnitus frequency to the Audio ESP so it can update
- * any on-device audio filtering in real time.
- *
- * @param {number} frequencyHz — tinnitus center frequency in Hz
- */
-export async function sendFrequencyUpdate(frequencyHz) {
-  await sendCommand(`FREQ:${Math.round(frequencyHz)}`)
-}
-
-/**
- * Trigger a haptic pattern on the Audio ESP.
+ * Trigger a haptic pattern on the Audio+Haptic ESP.
  *
  * @param {'pulse'|'breathe'|'alert'|'stop'} pattern
- *   - pulse:   short vibration (200ms) — used for game feedback
- *   - breathe: slow inhale/exhale rhythm — guided breathing exercise
- *   - alert:   strong double-pulse — stress spike notification
- *   - stop:    turn off haptics
+ *   - pulse:   single strong click on both motors (game feedback)
+ *   - breathe: alternating L/R pulses in a breathing rhythm
+ *   - alert:   double strong click (stress spike warning)
+ *   - stop:    stop any active pattern
  */
 export async function sendHapticCommand(pattern) {
-  await sendCommand(`HAPTIC:${pattern}`)
+  await btSendHaptic(`HAPTIC:${pattern}`)
 }
 
-/**
- * Send an audio control command to the Audio ESP.
- *
- * @param {'play'|'pause'} action
- */
-export async function sendAudioCommand(action) {
-  await sendCommand(`AUDIO:${action}`)
-}
+// ── Status ──────────────────────────────────────────────────────────────
 
-/**
- * Set the audio volume on the Audio ESP.
- *
- * @param {number} level — 0 to 100
- */
-export async function sendVolumeCommand(level) {
-  await sendCommand(`AUDIO:volume:${Math.round(level)}`)
-}
-
-// ── Status queries ──────────────────────────────────────────────────────
-
-/**
- * Get the connection status of both devices.
- */
 export function getConnectionStatus() {
   return {
     sensor: { connected: isSensorConnected(), name: 'ToneAlign_Sensor' },
-    audio:  { connected: isAudioConnected(),  name: 'ToneAlign_Audio' },
+    haptic: { connected: isHapticConnected(), name: 'ToneAlign_Haptic' },
+    // Audio is an OS-level Bluetooth speaker pairing — we can't detect it
+    // from the browser. The user manages it in OS Bluetooth settings.
+    audio:  { name: 'ToneAlignAudio', note: 'Pair as Bluetooth speaker in OS settings' },
   }
 }
 
-// ── Legacy mock functions (used by pages that haven't been updated yet) ──
+// ── Legacy mock functions ───────────────────────────────────────────────
 
 export async function getDeviceStatus(userId) {
-  return { ...mockDeviceState }
-}
-
-export async function connectDevice(userId) {
-  return { ...mockDeviceState, connected: true }
-}
-
-export async function disconnectDevice(userId) {
-  return { ...mockDeviceState, connected: false }
+  return { connected: false, deviceId: 'ToneAlign_Sensor' }
 }
 
 export async function getTelemetry(userId) {
-  return mockTelemetryPreview
+  return []
 }
 
 export async function getGsrTimeline(sessionId) {

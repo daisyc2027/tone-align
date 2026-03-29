@@ -1,54 +1,37 @@
 /**
  * bluetoothService.js — Web Serial API wrapper for ToneAlign ESP32 devices.
  *
- * Manages connections to two ESP32 devices over Bluetooth Classic:
+ * Two connection types:
  *
- *   1. Sensor ESP ("ToneAlign_Sensor")
- *      - READS a stream of JSON biometric packets: {"gsr":0.42,"hr":72}\n
- *      - Feeds data into useBiometrics hook → anomaly detection → stress adaptation
+ *   1. Sensor ESP ("ToneAlign_Sensor") — Web Serial (SPP)
+ *      READS JSON biometric stream: {"gsr":2450,"hr":72,"spo2":98}\n
+ *      Data flows into useBiometrics → anomaly detection → stress adaptation
  *
- *   2. Audio/Haptic ESP ("ToneAlign_Audio")
- *      - WRITES commands: FREQ:4000\n, HAPTIC:pulse\n, AUDIO:play\n, etc.
- *      - Receives status responses as JSON
+ *   2. Haptic ESP ("ToneAlign_Haptic") — Web Serial (SPP)
+ *      WRITES haptic commands: HAPTIC:pulse\n, HAPTIC:breathe\n, etc.
+ *      This is a separate SPP profile on the same physical ESP32 that
+ *      also runs the A2DP audio sink.
  *
- * Why Web Serial API instead of Web Bluetooth API?
- *   The ESP32 uses Bluetooth Classic (SPP profile), not BLE (GATT).
- *   Web Bluetooth API only supports BLE. Web Serial API supports Classic
- *   Bluetooth serial ports on Chrome 89+ after OS-level pairing.
+ * Audio does NOT use Web Serial:
+ *   The Audio ESP appears as "ToneAlignAudio" — a standard Bluetooth speaker.
+ *   The user pairs it in OS Bluetooth settings. The browser plays audio
+ *   normally through the AudioPlayer component, and the OS routes the
+ *   sound to the paired Bluetooth speaker → I2S → MAX98357A → bone
+ *   conduction exciters. No code needed on our side for audio routing.
  *
  * Data integrity:
- *   Bluetooth serial doesn't guarantee that a full JSON string arrives in
- *   one chunk. A packet like {"gsr":0.42,"hr":72}\n might arrive as:
- *     chunk 1: {"gsr":0.4
- *     chunk 2: 2,"hr":72}\n
- *   The LineBreakTransformer buffers incoming text until it sees a '\n',
- *   then emits the complete line for safe JSON.parse().
- *
- * Usage:
- *   import { connectSensor, connectAudioHaptic, sendCommand } from './bluetoothService.js'
- *
- *   // Connect sensor ESP and start receiving biometrics
- *   const cleanup = await connectSensor((data) => {
- *     console.log(data.gsr, data.hr)  // real hardware readings
- *   })
- *
- *   // Connect audio/haptic ESP and send commands
- *   await connectAudioHaptic()
- *   sendCommand('HAPTIC:pulse')
- *   sendCommand('FREQ:' + userProfile.tinnitusFrequencyHz)
+ *   Bluetooth Serial doesn't guarantee complete JSON in one chunk.
+ *   LineBreakTransformer buffers incoming text until '\n', then emits
+ *   the complete line for safe JSON.parse().
  */
 
 // ── LineBreakTransformer ────────────────────────────────────────────────
-// Buffers incoming text chunks until a complete line ('\n') is received.
-// This is the critical piece that prevents JSON.parse() crashes from
-// partial Bluetooth packets.
+// Buffers incoming BT serial chunks until a newline-terminated line arrives.
+// This is the critical piece that prevents JSON.parse crashes from partial packets.
 //
-// How it works:
-//   1. Each incoming chunk is appended to an internal buffer
-//   2. The buffer is split on '\n'
-//   3. All complete lines are emitted downstream
-//   4. The last fragment (after the final '\n') stays in the buffer
-//      for the next chunk to complete
+// Example: {"gsr":24 arrives first, then 50,"hr":72}\n arrives later.
+// Without this, JSON.parse('{"gsr":24') throws. With it, we wait for the
+// full line before parsing.
 class LineBreakTransformer {
   constructor() {
     this.chunks = ''
@@ -57,70 +40,56 @@ class LineBreakTransformer {
   transform(chunk, controller) {
     this.chunks += chunk
     const lines = this.chunks.split('\n')
-    // Everything before the last '\n' is complete — emit it
-    // The remainder (after the last '\n') might be incomplete — keep buffering
+    // Keep the incomplete last fragment in the buffer
     this.chunks = lines.pop()
+    // Emit all complete lines
     lines.forEach(line => controller.enqueue(line))
   }
 
   flush(controller) {
-    // Stream is closing — emit whatever's left
     if (this.chunks) controller.enqueue(this.chunks)
   }
 }
 
 // ── Connection state ────────────────────────────────────────────────────
-// We store references to the open ports and readers so we can close them
-// cleanly when disconnecting or when the component unmounts.
 
 /** @type {{ port: SerialPort, reader: ReadableStreamDefaultReader } | null} */
 let sensorConnection = null
 
 /** @type {{ port: SerialPort, writer: WritableStreamDefaultWriter } | null} */
-let audioConnection = null
+let hapticConnection = null
 
 // ── Sensor ESP (reads biometric data) ───────────────────────────────────
 
 /**
- * Connect to the Sensor ESP32 and start streaming biometric data.
+ * Connect to the Sensor ESP32 ("ToneAlign_Sensor") via Web Serial API.
  *
- * Opens the Web Serial port picker dialog (user selects "ToneAlign_Sensor"),
- * then sets up the read pipeline with LineBreakTransformer and starts
- * parsing incoming JSON packets.
+ * Opens the browser's serial port picker. The user selects the paired
+ * ToneAlign_Sensor device. Once connected, incoming JSON packets are
+ * parsed and forwarded to the onData callback.
  *
- * @param {(data: {gsr: number, hr: number}) => void} onData
- *   Callback fired for each valid biometric reading received.
- *   The hook (useBiometrics) passes its state setter here.
+ * The sensor streams: {"gsr":2450,"hr":72,"spo2":98}\n
+ *   - gsr:  raw ADC value (0–4095) — higher = more skin conductance = more stress
+ *   - hr:   heart rate in BPM (0 if no finger detected)
+ *   - spo2: blood oxygen percentage (0 if no finger detected)
  *
- * @returns {Promise<() => void>} cleanup function to disconnect
+ * @param {(data: {gsr: number, hr: number, spo2: number}) => void} onData
+ * @returns {Promise<() => void>} cleanup function
  */
 export async function connectSensor(onData) {
-  // navigator.serial.requestPort() opens the browser's port picker.
-  // The filter restricts to Bluetooth SPP devices (UUID 0x1101).
-  // The user must have already paired "ToneAlign_Sensor" in OS settings.
-  const port = await navigator.serial.requestPort({
-    filters: [
-      // Bluetooth Classic SPP service class UUID
-      { usbVendorId: undefined },  // Accept any
-    ],
-  })
-
-  // Open at 115200 baud — must match the ESP32's SerialBT baud rate
+  const port = await navigator.serial.requestPort()
   await port.open({ baudRate: 115200 })
 
-  // Build the read pipeline:
-  //   raw bytes → TextDecoder (bytes→string) → LineBreakTransformer (chunks→lines) → reader
+  // Build read pipeline: raw bytes → text → complete lines → reader
   const textDecoder = new TextDecoderStream()
-  const readableStreamClosed = port.readable.pipeTo(textDecoder.writable)
+  port.readable.pipeTo(textDecoder.writable)
   const reader = textDecoder.readable
     .pipeThrough(new TransformStream(new LineBreakTransformer()))
     .getReader()
 
   sensorConnection = { port, reader }
 
-  // Start the read loop in the background.
-  // This runs until the port is closed or an error occurs.
-  // Each iteration reads one complete line, parses the JSON, and calls onData.
+  // Background read loop — runs until disconnect
   ;(async () => {
     try {
       while (true) {
@@ -129,31 +98,25 @@ export async function connectSensor(onData) {
         if (value) {
           try {
             const data = JSON.parse(value.trim())
-            // Validate the packet has the expected fields before passing it up
             if (typeof data.gsr === 'number' && typeof data.hr === 'number') {
               onData(data)
             }
           } catch {
-            // Non-JSON line (e.g., ESP32 debug log) — ignore silently
+            // Non-JSON line (ESP debug log) — ignore
             console.debug('[BT Sensor] Non-JSON:', value)
           }
         }
       }
     } catch (err) {
-      // ReadableStream error — usually means the device disconnected
       if (err.name !== 'NetworkError') {
         console.error('[BT Sensor] Read error:', err)
       }
     }
   })()
 
-  // Return a cleanup function that closes the connection
   return () => disconnectSensor()
 }
 
-/**
- * Disconnect the sensor ESP32 and release the serial port.
- */
 export async function disconnectSensor() {
   if (!sensorConnection) return
   try {
@@ -166,102 +129,89 @@ export async function disconnectSensor() {
 }
 
 /**
- * Check if the sensor ESP is currently connected.
+ * Send a command to the sensor ESP (e.g., CALIBRATE, PING).
  */
+export async function sendSensorCommand(command) {
+  if (!sensorConnection) return
+  try {
+    const encoder = new TextEncoder()
+    const writer = sensorConnection.port.writable.getWriter()
+    await writer.write(encoder.encode(command + '\n'))
+    writer.releaseLock()
+  } catch (err) {
+    console.error('[BT Sensor] Send error:', err)
+  }
+}
+
 export function isSensorConnected() {
   return sensorConnection !== null
 }
 
-// ── Audio/Haptic ESP (sends commands) ───────────────────────────────────
+// ── Haptic ESP (sends commands to Node 1) ───────────────────────────────
 
 /**
- * Connect to the Audio/Haptic ESP32.
+ * Connect to the Haptic command channel ("ToneAlign_Haptic") via Web Serial.
  *
- * This ESP receives commands (haptic triggers, frequency updates, audio
- * control) but doesn't stream data back continuously. We keep a writer
- * open for sending commands.
- *
- * @returns {Promise<void>}
+ * This is the SPP serial profile on the same physical ESP32 that runs
+ * A2DP audio. Audio goes through A2DP (OS Bluetooth speaker pairing),
+ * while haptic commands go through this SPP channel.
  */
-export async function connectAudioHaptic() {
-  const port = await navigator.serial.requestPort({
-    filters: [{ usbVendorId: undefined }],
-  })
-
+export async function connectHaptic() {
+  const port = await navigator.serial.requestPort()
   await port.open({ baudRate: 115200 })
 
-  // Set up a persistent writer for sending commands.
-  // We use TextEncoderStream to convert strings to bytes.
-  const textEncoder = new TextEncoderStream()
-  const writableStreamClosed = textEncoder.readable.pipeTo(port.writable)
-  const writer = textEncoder.writable.getWriter()
+  const encoder = new TextEncoder()
+  const writer = port.writable.getWriter()
 
-  audioConnection = { port, writer }
+  hapticConnection = { port, writer }
 
-  // Also set up a reader to receive status responses from the ESP
+  // Also set up reader for status/ping responses
   const textDecoder = new TextDecoderStream()
   port.readable.pipeTo(textDecoder.writable)
   const reader = textDecoder.readable
     .pipeThrough(new TransformStream(new LineBreakTransformer()))
     .getReader()
 
-  // Background read loop for status responses
   ;(async () => {
     try {
       while (true) {
         const { value, done } = await reader.read()
         if (done) break
-        if (value) {
-          console.debug('[BT Audio] Response:', value)
-        }
+        if (value) console.debug('[BT Haptic] Response:', value)
       }
     } catch { /* disconnected */ }
   })()
 }
 
 /**
- * Send a command string to the Audio/Haptic ESP32.
- *
- * The command is terminated with '\n' so the ESP's readStringUntil('\n')
- * receives a complete line.
- *
- * @param {string} command — e.g., "HAPTIC:pulse", "FREQ:4000", "AUDIO:play"
+ * Send a command to the haptic ESP.
+ * @param {string} command — e.g., "HAPTIC:pulse", "HAPTIC:breathe", "HAPTIC:stop"
  */
-export async function sendCommand(command) {
-  if (!audioConnection) {
-    console.warn('[BT Audio] Not connected — command dropped:', command)
+export async function sendHapticCommand(command) {
+  if (!hapticConnection) {
+    console.warn('[BT Haptic] Not connected — command dropped:', command)
     return
   }
   try {
-    // Append newline — the ESP reads until '\n'
-    await audioConnection.writer.write(command + '\n')
+    const encoder = new TextEncoder()
+    await hapticConnection.writer.write(encoder.encode(command + '\n'))
   } catch (err) {
-    console.error('[BT Audio] Send error:', err)
+    console.error('[BT Haptic] Send error:', err)
   }
 }
 
-/**
- * Disconnect the audio/haptic ESP32 and release the serial port.
- */
-export async function disconnectAudioHaptic() {
-  if (!audioConnection) {
-    return
-  }
+export async function disconnectHaptic() {
+  if (!hapticConnection) return
   try {
-    // Send stop commands before disconnecting so hardware is in a safe state
-    await audioConnection.writer.write('HAPTIC:stop\n')
-    await audioConnection.writer.write('AUDIO:pause\n')
-    audioConnection.writer.releaseLock()
-    await audioConnection.port.close()
+    await hapticConnection.writer.write(new TextEncoder().encode('HAPTIC:stop\n'))
+    hapticConnection.writer.releaseLock()
+    await hapticConnection.port.close()
   } catch (err) {
-    console.warn('[BT Audio] Disconnect error:', err)
+    console.warn('[BT Haptic] Disconnect error:', err)
   }
-  audioConnection = null
+  hapticConnection = null
 }
 
-/**
- * Check if the audio/haptic ESP is currently connected.
- */
-export function isAudioConnected() {
-  return audioConnection !== null
+export function isHapticConnected() {
+  return hapticConnection !== null
 }
